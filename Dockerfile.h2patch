@@ -1,0 +1,27 @@
+FROM golang:1.23-bookworm AS build
+
+# Install eBPF toolchain
+RUN apt-get update -q && \
+    apt-get install -y --no-install-recommends \
+      clang llvm libbpf-dev pkg-config make git && \
+    go install github.com/cilium/ebpf/cmd/bpf2go@v0.19.0 && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+# Generate eBPF artifacts for the current arch (arm64 inside the container)
+RUN set -e; \
+    GOOS=linux GOARCH=$(go env GOARCH) go generate ./internal/lsm
+
+# Build the patched leash binary
+RUN CGO_ENABLED=0 GOOS=linux \
+    go build -trimpath \
+      -ldflags "-X github.com/strongdm/leash/cmd/leash.commit=h2fix -X github.com/strongdm/leash/cmd/leash.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      -o /out/leash ./cmd/leash && \
+    go build -trimpath \
+      -o /out/leash-entry ./cmd/leash-entry
+
+FROM public.ecr.aws/s5i7k8t3/strongdm/leash:latest
+COPY --from=build /out/leash /usr/local/bin/leash
+COPY --from=build /out/leash-entry /usr/local/bin/leash-entry
