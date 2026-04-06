@@ -10,6 +10,11 @@ RUN apt-get update -q && \
 WORKDIR /src
 COPY . .
 
+# The Control UI is built separately and not committed; create a placeholder so
+# the //go:embed directive in internal/ui/embed.go resolves without error.
+RUN mkdir -p internal/ui/dist && \
+    echo '{"placeholder":true}' > internal/ui/dist/placeholder.json
+
 # Generate eBPF artifacts for the current arch (arm64 inside the container)
 RUN set -e; \
     GOOS=linux GOARCH=$(go env GOARCH) go generate ./internal/lsm
